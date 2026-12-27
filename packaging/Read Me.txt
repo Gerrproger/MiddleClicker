@@ -1,5 +1,5 @@
 MIDDLECLICKER — FREE AND OPEN SOURCE
-https://github.com/fordft/MiddleClicker
+https://github.com/Gerrproger/MiddleClicker
 MIT License
 
 INSTALL

@@ -1,14 +1,12 @@
 # MiddleClicker
 
-**[Version tags](https://github.com/Gerrproger/MiddleClicker/tags)**
-
 ![MiddleClicker icon](Assets/Icon.png)
 
 **A real middle mouse button for your Mac's trackpad. Hold Fn, then click or drag.**
 
 MiddleClicker is a free, open-source macOS menu-bar app under the [MIT License](LICENSE). Use middle-button navigation in Blender, Maya, CAD tools, and other apps without carrying a separate three-button mouse.
 
-**[Download the latest macOS release](https://github.com/fordft/MiddleClicker/releases/latest)**
+**[Download the latest macOS release](https://github.com/Gerrproger/MiddleClicker/releases/latest)**
 
 ## Why MiddleClicker?
 
@@ -29,7 +27,7 @@ MiddleClicker turns **Fn + left click** into middle click, and **Fn + left drag*
 
 ## Install
 
-1. Download **MiddleClicker-2.0.0-universal.dmg** from [Releases](https://github.com/fordft/MiddleClicker/releases/latest).
+1. Download the universal DMG from [Releases](https://github.com/Gerrproger/MiddleClicker/releases/latest).
 2. Open the disk image and drag **MiddleClicker** into **Applications**.
 3. Open MiddleClicker from Applications once.
 4. Enable **MiddleClicker** in **System Settings → Privacy & Security → Accessibility**.
@@ -104,6 +102,7 @@ The original bundle identifier is preserved. macOS may still ask for renewed per
 
 - **Clicks stay left clicks:** Confirm both permissions, ensure the app is enabled, and open Test Middle Click. The menu reports permission or keyboard problems.
 - **Fn + Tap does nothing:** Enable tap-to-click in macOS Trackpad settings, or use a physical click.
+- **The input language changes during a drag:** macOS may interpret the Fn release as a language-switch gesture. MiddleClicker currently cannot cancel that system action independently.
 - **Dragging works differently in an app:** Check that app's navigation keymap and required Shift/Option/Control modifiers.
 - **The menu shows no physical Fn keyboard:** Use a keyboard that reports the Apple Fn/Globe usage. Keyboard-remapping tools that seize the physical device can also affect detection.
 - **The app disappeared after granting permission:** Reopen it from Applications.
@@ -116,7 +115,7 @@ To uninstall, turn off **Launch at Login**, quit MiddleClicker, and move the app
 Install Xcode or the Xcode Command Line Tools, then run:
 
 ```sh
-git clone https://github.com/fordft/MiddleClicker.git
+git clone https://github.com/Gerrproger/MiddleClicker.git
 cd MiddleClicker
 python3 scripts/test.py
 python3 scripts/build.py
