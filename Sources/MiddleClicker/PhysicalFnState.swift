@@ -1,3 +1,5 @@
+import Foundation
+
 struct PhysicalFnState {
     struct Key: Hashable { let device: UInt64; let cookie: UInt32 }
     private var pressed: Set<Key> = []
@@ -6,6 +8,11 @@ struct PhysicalFnState {
     static func isFn(page: UInt32, usage: UInt32) -> Bool {
         // Apple's Fn usages: Top Case FF/03 and Vendor Keyboard FF01/03.
         usage == 3 && (page == 0xff || page == 0xff01)
+    }
+
+    static func supportsTransport(_ transport: String) -> Bool {
+        let knownTransports: Set<String> = ["usb", "bluetooth", "bluetooth low energy", "spi", "i2c", "adb"]
+        return knownTransports.contains(transport.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
     mutating func receive(device: UInt64, cookie: UInt32, page: UInt32,

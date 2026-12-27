@@ -28,7 +28,9 @@ final class PhysicalFnMonitor {
     static func isPhysical(_ device: IOHIDDevice) -> Bool {
         let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String ?? ""
         let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? ""
-        return !transport.localizedCaseInsensitiveContains("virtual")
+        // Unknown transports are ignored. Device properties cannot prove that a
+        // keyboard is physical, so retain the known virtual-device exclusions too.
+        return PhysicalFnState.supportsTransport(transport)
             && !product.localizedCaseInsensitiveContains("virtual")
             && !product.localizedCaseInsensitiveContains("karabiner")
     }

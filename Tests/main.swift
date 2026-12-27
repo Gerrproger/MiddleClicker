@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Darwin
 
 func require(_ condition: @autoclosure () -> Bool, _ message: String) {
     guard condition() else { fputs("FAIL: \(message)\n", stderr); exit(1) }
@@ -74,6 +75,21 @@ require(transformer.process(event(.leftMouseDown), fnHeld: true, enabled: true)?
     "Recover from a release missed while the event tap was disabled")
 _ = transformer.process(event(.leftMouseUp), fnHeld: false, enabled: true)
 
+_ = transformer.process(event(.leftMouseDown), fnHeld: true, enabled: true)
+_ = transformer.cancelRelease()
+transformer.resumeAfterUnobservedEvents()
+require(transformer.process(event(.leftMouseUp), fnHeld: false, enabled: true)?.type == .leftMouseUp,
+    "After a gap, do not swallow a normal click's release")
+require(transformer.process(event(.leftMouseDown), fnHeld: false, enabled: true)?.type == .leftMouseDown,
+    "Normal clicks still work after an observation gap")
+require(transformer.process(event(.leftMouseUp), fnHeld: false, enabled: true)?.type == .leftMouseUp,
+    "Normal release still works after an observation gap")
+
+require(PhysicalFnState.supportsTransport(" USB ") && PhysicalFnState.supportsTransport("Bluetooth"),
+    "Recognize supported keyboard transports")
+require(!PhysicalFnState.supportsTransport("") && !PhysicalFnState.supportsTransport("Virtual"),
+    "Ignore unknown and virtual transports")
+
 var fn = PhysicalFnState()
 fn.receive(device: 1, cookie: 296, page: 0xff, usage: 3, down: true, physical: true)
 fn.receive(device: 99, cookie: 296, page: 0xff, usage: 3, down: false, physical: false)
@@ -83,4 +99,74 @@ fn.receive(device: 1, cookie: 296, page: 0xff, usage: 3, down: false, physical: 
 require(fn.isDown, "A second keyboard's held Fn remains active")
 fn.remove(device: 2)
 require(!fn.isDown, "Removing the last keyboard clears its hold")
-print("PASS: middle click/drag/up, modifier and delta preservation, early Fn release, duplicate down, normal/paused clicks, interrupted gesture cleanup, tap recovery, and physical Fn.")
+func requireThrows(_ operation: () throws -> Void, _ message: String) {
+    do { try operation(); require(false, message) } catch { }
+}
+
+do {
+    let defaults = DiagnosticOptions(arguments: ["app"])
+    require(!defaults.writeLog && !defaults.writeStatus, "Diagnostics are off by default")
+    let logOnly = DiagnosticOptions(arguments: ["app", "--write-log"])
+    let statusOnly = DiagnosticOptions(arguments: ["app", "--write-status"])
+    require(logOnly.writeLog && !logOnly.writeStatus, "Log flag is independent")
+    require(statusOnly.writeStatus && !statusOnly.writeLog, "Status flag is independent")
+    try validateStateDirectoryArgument(in: ["app", "--state-directory", "/tmp/example"])
+    requireThrows({ try validateStateDirectoryArgument(in: ["app", "--state-directory"]) }, "Require a directory")
+    requireThrows({ try validateStateDirectoryArgument(in: ["app", "--state-directory", "--write-log"]) }, "Reject a flag as a path")
+    requireThrows({ try validateStateDirectoryArgument(in: ["app", "--state-directory", "a", "--state-directory", "b"]) }, "Reject duplicate paths")
+    require(LoginOfferPolicy.shouldOffer(installed: true, enabled: false, needsApproval: false,
+        hasLegacyPreference: false, wasAsked: false), "Offer login only to a new installed user")
+    require(!LoginOfferPolicy.shouldOffer(installed: true, enabled: false, needsApproval: false,
+        hasLegacyPreference: false, wasAsked: true), "Respect a previous choice")
+    require(!LoginOfferPolicy.shouldOffer(installed: true, enabled: false, needsApproval: false,
+        hasLegacyPreference: true, wasAsked: false), "Respect legacy preferences")
+    require(!LoginOfferPolicy.shouldOffer(installed: false, enabled: false, needsApproval: false,
+        hasLegacyPreference: false, wasAsked: false), "Do not offer outside Applications")
+
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let logURL = directory.appendingPathComponent("activity.log")
+    try DiagnosticLog(directory: directory, enabled: false).append("disabled")
+    require(!FileManager.default.fileExists(atPath: logURL.path), "Disabled logging creates no file")
+    try DiagnosticLog(directory: directory, enabled: true).append("enabled")
+    let logContents = try String(contentsOf: logURL, encoding: .utf8)
+    require(logContents.contains("enabled"), "Enabled logging writes a record")
+    requireThrows({ try DiagnosticLog(directory: directory.appendingPathComponent("missing"), enabled: true).append("fail") }, "Log errors are reported")
+
+    let descriptor = Darwin.open(directory.appendingPathComponent("instance.lock").path, O_CREAT | O_RDWR, 0o600)
+    require(descriptor >= 0, "Create test lock")
+    defer { Darwin.close(descriptor) }
+    require(flock(descriptor, LOCK_EX | LOCK_NB) == 0, "Acquire test lock")
+    try recordInstanceID("first", in: descriptor)
+    var writes = 0
+    var failWrite = false
+    let store = StatusStore(directory: directory, instanceID: "first", setAvailable: { available in
+        try recordInstanceID(available ? "first" : "", in: descriptor)
+    }) { data, url in
+        writes += 1
+        if failWrite { throw NSError(domain: "Test", code: 1) }
+        try data.write(to: url, options: .atomic)
+    }
+    try store.publish(["enabled": true])
+    try store.publish(["enabled": true])
+    require(writes == 1, "Unchanged status is not rewritten")
+    let current = try StatusStore.read(from: directory)
+    require(!current.isEmpty, "Read current status")
+    failWrite = true
+    requireThrows({ try store.publish(["enabled": false]) }, "Report status write failure")
+    requireThrows({ _ = try StatusStore.read(from: directory) }, "Do not return the previous status after a failed write")
+    failWrite = false
+    try store.publish(["enabled": false])
+    require(writes == 3, "Retry a failed write")
+    try recordInstanceID("second", in: descriptor)
+    requireThrows({ _ = try StatusStore.read(from: directory) }, "Reject status from an earlier instance")
+    try store.close()
+    require(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("status.json").path), "Remove status on quit")
+    flock(descriptor, LOCK_UN)
+    requireThrows({ _ = try StatusStore.read(from: directory) }, "Reject status without a running instance")
+} catch {
+    fputs("FAIL: diagnostics tests: \(error)\n", stderr)
+    exit(1)
+}
+print("PASS: gestures, Fn state, diagnostics, argument validation, and login offer policy.")

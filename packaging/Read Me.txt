@@ -9,8 +9,8 @@ INSTALL
 4. Allow MiddleClicker in Privacy & Security > Input Monitoring.
    If macOS asks, choose Quit & Reopen. Reopen the app if it does not reopen itself.
 
-Launch at Login is enabled automatically when first opened from Applications.
-The MC + mouse icon in the menu bar shows the app is running.
+On the first launch from Applications, the app asks whether to enable Launch at Login. You can change it from the menu later.
+The mouse icon in the menu bar shows the app is running.
 
 USE
 Hold Fn (Globe) and click or tap with the left button to send a middle click.
@@ -23,6 +23,11 @@ Select Test Middle Click from the menu for an interactive check.
 The menu also lets you pause the app, change Launch at Login, open permission
 settings, and quit. Pending middle-button gestures are released when paused,
 on normal quit, before sleep, and when a mouse event tap is interrupted.
+
+OPTIONAL DIAGNOSTICS
+Launch with --write-log to write activity.log or --write-status to publish
+status.json for the separate --status command. Both are off by default.
+The menu shows current state without either flag.
 
 SECURITY NOTICE
 This release is ad hoc signed and is not Developer ID notarized. macOS may

@@ -45,4 +45,10 @@ struct MiddleClickState {
         discardingInterruptedGesture = true
         return true
     }
+
+    // Events may have passed through while the tap was stopped. Do not suppress
+    // a release that might belong to a normal click observed by another app.
+    mutating func resumeAfterUnobservedEvents() {
+        discardingInterruptedGesture = false
+    }
 }

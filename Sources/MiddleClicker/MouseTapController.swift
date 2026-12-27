@@ -19,6 +19,7 @@ final class MouseTapController {
         if tap == nil { start() }
         else if let tap, !CGEvent.tapIsEnabled(tap: tap) {
             cancelGesture()
+            transformer.resumeAfterUnobservedEvents()
             CGEvent.tapEnable(tap: tap, enable: true)
             errorMessage = CGEvent.tapIsEnabled(tap: tap) ? nil : "Mouse remapping is unavailable; reopen MiddleClicker"
         }
@@ -34,6 +35,7 @@ final class MouseTapController {
                 let controller = Unmanaged<MouseTapController>.fromOpaque(context).takeUnretainedValue()
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
                     controller.cancelGesture()
+                    controller.transformer.resumeAfterUnobservedEvents()
                     if let tap = controller.tap { CGEvent.tapEnable(tap: tap, enable: true) }
                     return Unmanaged.passUnretained(event)
                 }
@@ -66,5 +68,6 @@ final class MouseTapController {
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         tap = nil
         source = nil
+        transformer.resumeAfterUnobservedEvents()
     }
 }

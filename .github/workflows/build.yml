@@ -9,11 +9,25 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   macos:
     runs-on: macos-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Prepare release version
+        id: version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          version=$(python3 scripts/prepare_ci_version.py)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Test middle-click behavior
         run: python3 scripts/test.py
       - name: Build universal app
@@ -34,3 +48,26 @@ jobs:
             dist/*.zip
             dist/SHA256SUMS.txt
           retention-days: 14
+
+  tag:
+    needs: macos
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Tag successful build
+        env:
+          VERSION: ${{ needs.macos.outputs.version }}
+        run: |
+          tag="$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-list -n 1 "$tag")" = "$GITHUB_SHA"
+          else
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          fi

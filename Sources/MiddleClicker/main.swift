@@ -6,8 +6,10 @@ import IOKit.hidsystem
 import ServiceManagement
 
 let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
-let projectURL = URL(string: "https://github.com/fordft/MiddleClicker")!
+let projectURL = URL(string: "https://github.com/Gerrproger/MiddleClicker")!
 let arguments = CommandLine.arguments
+let diagnostics = DiagnosticOptions(arguments: arguments)
+let instanceID = UUID().uuidString
 let dataDirectory = arguments.firstIndex(of: "--state-directory").flatMap { index -> URL? in
     arguments.indices.contains(index + 1) ? URL(fileURLWithPath: arguments[index + 1], isDirectory: true) : nil
 } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MiddleClicker", isDirectory: true)
@@ -36,7 +38,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var awaitFnRelease = false
     var accessible = false
     var previousStatus: String?
+    let lockDescriptor: Int32
+    lazy var statusStore = StatusStore(directory: dataDirectory, instanceID: instanceID, setAvailable: { [lockDescriptor] available in
+        try recordInstanceID(available ? instanceID : "", in: lockDescriptor)
+    })
+    let diagnosticLog = DiagnosticLog(directory: dataDirectory, enabled: diagnostics.writeLog)
+    var lastStatusWriteError: String?
+    var lastLogError: String?
     var showTestAtLaunch = false
+
+    init(lockDescriptor: Int32) {
+        self.lockDescriptor = lockDescriptor
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -68,7 +82,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             if !self.fnMonitor.isDown { self.awaitFnRelease = false }
         }
-        loginItem.configureDefault()
         log("Started version \(appVersion).")
         refresh()
         let timer = Timer(timeInterval: 1, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
@@ -94,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(true, forKey: "seenPermissionGuideV2")
             DispatchQueue.main.async { [weak self] in self?.permissionGuide() }
         }
+        DispatchQueue.main.async { [weak self] in self?.offerLoginAtLaunch() }
     }
 
     @discardableResult func add(_ title: String, action: Selector, to menu: NSMenu, key: String = "") -> NSMenuItem {
@@ -129,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "MiddleClicker")
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.title = " MC"
+        item.button?.title = ""
         item.button?.toolTip = "MiddleClicker: \(message)"
         statusItem.title = message
         enableItem.state = enabled ? .on : .off
@@ -138,13 +152,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginMenuItem.state = loginItem.isEnabled ? .on : (loginItem.needsApproval ? .mixed : .off)
         loginHelpItem.isHidden = !loginItem.needsApproval && loginItem.errorMessage == nil
         loginHelpItem.toolTip = loginItem.errorMessage
-        let status: [String: Any] = ["version": appVersion, "pid": ProcessInfo.processInfo.processIdentifier,
-            "enabled": enabled, "status": message, "accessibility": accessible,
-            "inputMonitoring": fnMonitor.permissionGranted, "physicalFnKeyboards": fnMonitor.keyboardCount,
-            "fnHeld": fnMonitor.isDown, "middleButtonHeld": mouseTap.transformer.state.middleHeld,
-            "mouseTapRunning": mouseTap.isRunning, "launchAtLogin": loginItem.isEnabled,
-            "loginItemNeedsApproval": loginItem.needsApproval, "loginItemError": loginItem.errorMessage ?? ""]
-        if let encoded = try? json(status) { try? encoded.write(to: dataDirectory.appendingPathComponent("status.json"), options: .atomic) }
+        if diagnostics.writeStatus {
+            let status: [String: Any] = ["version": appVersion, "pid": ProcessInfo.processInfo.processIdentifier,
+                "enabled": enabled, "status": message, "accessibility": accessible,
+                "inputMonitoring": fnMonitor.permissionGranted, "physicalFnKeyboards": fnMonitor.keyboardCount,
+                "fnHeld": fnMonitor.isDown, "middleButtonHeld": mouseTap.transformer.state.middleHeld,
+                "mouseTapRunning": mouseTap.isRunning, "launchAtLogin": loginItem.isEnabled,
+                "loginItemNeedsApproval": loginItem.needsApproval, "loginItemError": loginItem.errorMessage ?? ""]
+            do {
+                try statusStore.publish(status)
+                lastStatusWriteError = nil
+            } catch {
+                let message = "Could not write status.json: \(error.localizedDescription)"
+                if message != lastStatusWriteError {
+                    fputs("MiddleClicker: \(message)\n", stderr)
+                    log(message)
+                    lastStatusWriteError = message
+                }
+            }
+        }
         if message != previousStatus {
             if message.contains("Could not") || message.contains("unavailable") { log(message) }
             previousStatus = message
@@ -161,6 +187,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if alert.runModal() == .alertFirstButtonReturn {
             if accessible { openInputMonitoring() } else { openAccessibility() }
         }
+    }
+
+    func offerLoginAtLaunch() {
+        let defaults = UserDefaults.standard
+        guard LoginOfferPolicy.shouldOffer(installed: LoginItemController.isInstalled,
+              enabled: loginItem.isEnabled, needsApproval: loginItem.needsApproval,
+              hasLegacyPreference: defaults.object(forKey: "launchAtLogin") != nil,
+              wasAsked: defaults.bool(forKey: "askedLaunchAtLogin")) else { return }
+        defaults.set(true, forKey: "askedLaunchAtLogin")
+        let alert = NSAlert()
+        alert.messageText = "Launch MiddleClicker at Login?"
+        alert.informativeText = "You can change this later from the MiddleClicker menu."
+        alert.addButton(withTitle: "Enable")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            loginItem.setEnabled(true)
+            showLoginErrorIfNeeded()
+            updateStatus()
+        }
+    }
+
+    func showLoginErrorIfNeeded() {
+        guard let message = loginItem.errorMessage else { return }
+        log(message)
+        let alert = NSAlert()
+        alert.messageText = "Could not change Launch at Login"
+        alert.informativeText = message
+        alert.runModal()
     }
 
     @objc func toggleEnabled() {
@@ -195,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func toggleLogin() {
         loginItem.setEnabled(!(loginItem.isEnabled || loginItem.needsApproval))
-        if let error = loginItem.errorMessage { log(error) }
+        showLoginErrorIfNeeded()
         updateStatus()
     }
     @objc func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
@@ -216,20 +271,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mouseTap.stop()
         fnMonitor.stop()
         log("Stopped; released any owned middle button.")
+        if diagnostics.writeStatus {
+            do {
+                try statusStore.close()
+            } catch {
+                fputs("MiddleClicker: Could not remove status.json: \(error.localizedDescription)\n", stderr)
+            }
+        }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
     func log(_ message: String) {
-        let file = dataDirectory.appendingPathComponent("activity.log")
-        let line = Data("\(ISO8601DateFormatter().string(from: Date())) \(message)\n".utf8)
-        if let data = try? Data(contentsOf: file), data.count < 65_536,
-           let handle = try? FileHandle(forWritingTo: file) {
-            defer { try? handle.close() }
-            do { try handle.seekToEnd(); try handle.write(contentsOf: line) } catch { }
-        } else { try? line.write(to: file, options: .atomic) }
+        guard diagnostics.writeLog else { return }
+        do {
+            try diagnosticLog.append(message)
+            lastLogError = nil
+        } catch {
+            let message = "Could not write activity.log: \(error.localizedDescription)"
+            if message != lastLogError {
+                fputs("MiddleClicker: \(message)\n", stderr)
+                lastLogError = message
+            }
+        }
     }
 }
 
 do {
+    try validateStateDirectoryArgument(in: arguments)
     if arguments.contains("--preview-test-window") {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -244,7 +311,8 @@ do {
         exit(0)
     }
     if arguments.contains("--status") {
-        print(String(decoding: try Data(contentsOf: dataDirectory.appendingPathComponent("status.json")), as: UTF8.self))
+        let data = try StatusStore.read(from: dataDirectory)
+        print(String(decoding: data, as: UTF8.self))
         exit(0)
     }
     if arguments.contains("--login-item-status") || arguments.contains("--login-item-self-test") {
@@ -269,8 +337,9 @@ do {
     let lock = Darwin.open(dataDirectory.appendingPathComponent("instance.lock").path, O_CREAT | O_RDWR, 0o600)
     guard lock >= 0 else { throw NSError(domain: "MiddleClicker", code: 4, userInfo: [NSLocalizedDescriptionKey: "Could not create the app lock."]) }
     guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { print("MiddleClicker is already running."); exit(0) }
+    try recordInstanceID(instanceID, in: lock)
     let app = NSApplication.shared
-    let delegate = AppDelegate()
+    let delegate = AppDelegate(lockDescriptor: lock)
     delegate.showTestAtLaunch = arguments.contains("--show-test-window")
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }

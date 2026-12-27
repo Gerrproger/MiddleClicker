@@ -1,5 +1,7 @@
 # MiddleClicker
 
+**[Version tags](https://github.com/Gerrproger/MiddleClicker/tags)**
+
 ![MiddleClicker icon](Assets/Icon.png)
 
 **A real middle mouse button for your Mac's trackpad. Hold Fn, then click or drag.**
@@ -22,7 +24,7 @@ MiddleClicker turns **Fn + left click** into middle click, and **Fn + left drag*
 - **Interruption recovery.** The app releases an owned middle button on pause, normal quit, sleep, and event-tap interruption. It re-enables the tap when macOS temporarily disables it.
 - **Native menu-bar controls.** Pause, inspect permission status, open settings, test middle click, manage startup, and quit.
 - **Built-in test window.** Confirm that the app receives a middle click, drag, and release before using it in a 3D application.
-- **Automatic Launch at Login**, enabled on the first launch from Applications.
+- **Optional Launch at Login**, offered on the first launch from Applications.
 - **New icon and drag-and-drop installer.** One universal download for Apple Silicon and Intel.
 
 ## Install
@@ -52,13 +54,13 @@ This release is **ad hoc signed and not notarized with an Apple Developer ID**. 
 | Option + Fn + drag | Middle drag with Option/Alt preserved |
 | Normal left click | Unchanged |
 
-Open **Test Middle Click** from the mouse + **MC** menu-bar icon. The test area shows when it receives middle-button down, drag, and release. Try a normal click as well to confirm that ordinary clicks stay ordinary.
+Open **Test Middle Click** from the mouse menu-bar icon. The test area shows when it receives middle-button down, drag, and release. Try a normal click as well to confirm that ordinary clicks stay ordinary.
 
 Navigation actions depend on the target application's keymap. MiddleClicker sends the center mouse button; the application chooses what to do with it.
 
 ### Automatic startup
 
-**Launch at Login** is enabled automatically on the first launch from Applications, using the native macOS login-item service. MiddleClicker opens when you sign in after restarting your Mac. You can turn it off from the app's menu.
+On the first launch from Applications, MiddleClicker asks whether to enable **Launch at Login** using the native macOS login-item service. Choose Enable to open it when you sign in. You can change this setting from the app's menu at any time.
 
 If macOS requires approval for the login item, select **Open Login Items Settings** from the menu and allow MiddleClicker. No installer script or Terminal command is needed for normal installation.
 
@@ -69,13 +71,26 @@ If macOS requires approval for the login item, select **Open Login Items Setting
 - A keyboard that reports the Apple **Fn/Globe** key to macOS.
 - Accessibility and Input Monitoring permission.
 
-Many third-party keyboards handle Fn internally and do not send it to the Mac. Use the Mac's built-in keyboard or a compatible keyboard in that case. This app uses Fn + click; it does not implement a three-finger middle-click gesture.
+Many third-party keyboards handle Fn internally and do not send it to the Mac. The app accepts keyboards reporting USB, Bluetooth, Bluetooth Low Energy, SPI, I2C, or ADB transport and ignores unknown transports and known virtual keyboard names. Device properties cannot reliably distinguish every virtual keyboard. Use the Mac's built-in keyboard or a compatible keyboard if detection fails. This app uses Fn + click; it does not implement a three-finger middle-click gesture.
 
 ## Privacy
 
 The mouse event tap handles left-button down, drag, and up events. The keyboard input queue contains only Apple Fn elements. No typed text, audio, screen content, or input history is collected. There is no account, subscription, telemetry, or background network connection.
 
-A small local log records startup, pause, quit, and errors. Runtime state is stored under `~/Library/Application Support/MiddleClicker`. The test window's drawing stays in memory and is never uploaded or saved.
+The menu displays the current state directly from memory. By default, the app does not write `activity.log` or `status.json`. The instance lock is stored under `~/Library/Application Support/MiddleClicker`. The test window's drawing stays in memory and is never uploaded or saved.
+
+## Optional diagnostics
+
+Launch with `--write-log` to record startup, pause, quit, and errors in `activity.log`. Launch with `--write-status` to publish `status.json` for the separate `--status` command. The status file is updated only when its contents change and removed on a normal quit. Both flags can be used together.
+
+`--status` requires a running instance started with `--write-status`. It rejects snapshots from earlier instances. If writing fails, the app attempts to remove the previous snapshot and reports the error to standard error. Log write errors also go to standard error. When using `--state-directory`, pass the same directory to the running app and the `--status` command.
+
+```sh
+open -a /Applications/MiddleClicker.app --args --write-log --write-status
+/Applications/MiddleClicker.app/Contents/MacOS/MiddleClicker --status
+```
+
+Quit the running app before launching with different flags. A launch at login uses the default options.
 
 ## Upgrade from version 1
 
@@ -109,6 +124,14 @@ python3 scripts/build.py
 
 The universal app is created at `dist/MiddleClicker.app`. `./build.sh` remains a shortcut for building the app. The app has no third-party runtime dependencies.
 
+## Automatic builds and tags
+
+Pushes to `main` run the macOS tests, build the universal app, and package the DMG and ZIP. After the build succeeds, GitHub Actions creates an `X.Y.Z` tag on that commit. If the version in `packaging/Info.plist` is newer than all existing version tags, the workflow uses it. Otherwise it increments the patch number of the highest tag. For example, after `2.1.0`, the next build becomes `2.1.1`.
+
+The workflow sets the bundle version in its checkout before building. It does not commit the generated version back to `main`. Re-running a tagged commit keeps its existing version. Pull requests and manual runs build without creating tags. Download the packages from the workflow run's artifacts.
+
+Main builds run serially to avoid competing for the same tag. GitHub may replace a waiting run with a newer one if several pushes arrive while a build is running.
+
 To package and verify the DMG, ZIP, and checksums:
 
 ```sh
@@ -118,7 +141,13 @@ python3 -m venv .venv
 python3 scripts/verify_release.py
 ```
 
-Tests create mouse events in memory without posting them or reading your keyboard. They check gesture pairing, preserved movement and modifiers, early Fn release, interrupted-drag cleanup, normal clicks, and physical Fn state. GitHub Actions tests, builds both architectures, and verifies the downloadable packages.
+`scripts/test.py` runs the Swift tests and Python build tests. Swift tests create mouse events in memory without posting them or reading your keyboard. They cover gesture pairing, modifiers, interrupted-drag cleanup, Fn state, diagnostic flags, status and log files, argument validation, and the login prompt policy. Python tests cover replacement and rollback of the built app. GitHub Actions runs the same command before building both architectures.
+
+### Manual recovery checks
+
+1. Open **Test Middle Click** and start a Fn + left drag. Pause the app from the menu, then release the click. Resume and confirm ordinary clicks work.
+2. Start another drag, put the Mac to sleep, then wake it. Release Fn and the click. Confirm ordinary clicks and a new middle drag work.
+3. Repeat with your usual keyboard and target application. Hardware input, sleep and macOS event-tap interruptions require manual testing.
 
 The editable icon drawing is in `Assets/Icon.swift`. Run `python3 scripts/regenerate_icon.py` to rebuild the icon assets. To preview the test window without enabling mouse remapping, run `dist/MiddleClicker.app/Contents/MacOS/MiddleClicker --preview-test-window`.
 

@@ -43,4 +43,8 @@ final class MouseEventTransformer {
         release.setDoubleValueField(.mouseEventPressure, value: 0)
         return release
     }
+
+    func resumeAfterUnobservedEvents() {
+        state.resumeAfterUnobservedEvents()
+    }
 }
